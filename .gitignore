@@ -1,0 +1,24 @@
+# Backend
+backend/node_modules/
+backend/.env
+backend/*.sqlite*
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Flutter / Mobile
+mobile/.dart_tool/
+mobile/.flutter-plugins-dependencies
+mobile/build/
+mobile/.idea/
+mobile/*.iml
+mobile/android/.gradle/
+mobile/android/app/build/
+mobile/android/local.properties
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+mobile/ios/Flutter/Flutter.framework
+mobile/ios/Flutter/Flutter.podspec
+
+# OS
+.DS_Store
+Thumbs.db
