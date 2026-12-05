@@ -455,6 +455,7 @@ class Date2NetworkImage extends StatelessWidget {
   final String url;
   final String baseUrl;
   final BoxFit fit;
+  final Alignment alignment;
   final BorderRadius? borderRadius;
 
   const Date2NetworkImage({
@@ -462,6 +463,7 @@ class Date2NetworkImage extends StatelessWidget {
     required this.url,
     required this.baseUrl,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.topCenter,
     this.borderRadius,
   });
 
@@ -471,6 +473,7 @@ class Date2NetworkImage extends StatelessWidget {
     final img = Image.network(
       resolved,
       fit: fit,
+      alignment: alignment,
       loadingBuilder: (context, child, progress) {
         if (progress == null) return child;
         return Container(

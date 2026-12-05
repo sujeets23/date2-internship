@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../models/models.dart';
 import '../../services/app_state.dart';
+import '../../services/demo_profiles.dart';
 import '../../theme/date2_theme.dart';
 import '../../widgets/date2_components.dart';
 import 'discovery_filters_screen.dart';
@@ -22,8 +23,9 @@ class ExploreScreen extends StatefulWidget {
   State<ExploreScreen> createState() => _ExploreScreenState();
 }
 
-class _ExploreScreenState extends State<ExploreScreen> {
+class _ExploreScreenState extends State<ExploreScreen> with AutomaticKeepAliveClientMixin {
   final _searchCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
   String _category = 'for_you';
   List<Date2User> _profiles = [];
   bool _loading = true;
@@ -36,6 +38,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
   ];
 
   @override
+  bool get wantKeepAlive => true;
+
+  @override
   void initState() {
     super.initState();
     _load();
@@ -44,11 +49,44 @@ class _ExploreScreenState extends State<ExploreScreen> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
+  bool get _isDemo =>
+      widget.appState.currentUser?.id == 'preview-user' || widget.appState.api.token == null;
+
   Future<void> _load() async {
     setState(() => _loading = true);
+    if (_isDemo) {
+      final q = _searchCtrl.text.trim().toLowerCase();
+      var list = List<Date2User>.from(DemoProfiles.exploreProfiles);
+      if (_category == 'nearby') {
+        list.sort((a, b) => a.distanceMiles.compareTo(b.distanceMiles));
+      } else if (_category == 'creative') {
+        const creative = {'Film photos', 'Indie films', 'Museums', 'Live music', 'Books', 'Pottery', 'Sketching'};
+        list = list.where((u) => u.interests.any(creative.contains)).toList();
+      } else if (_category == 'outdoors') {
+        const outdoors = {'Hiking', 'Long walks', 'Weekend trips', 'Running'};
+        list = list.where((u) => u.interests.any(outdoors.contains)).toList();
+      }
+      if (q.isNotEmpty) {
+        list = list
+            .where((u) =>
+                u.firstName.toLowerCase().contains(q) ||
+                u.city.toLowerCase().contains(q) ||
+                u.interests.join(' ').toLowerCase().contains(q))
+            .toList();
+      }
+      if (mounted) {
+        setState(() {
+          _profiles = list;
+          _loading = false;
+        });
+      }
+      return;
+    }
+
     try {
       final q = Uri.encodeComponent(_searchCtrl.text.trim());
       final res = await widget.appState.api.get('/api/discovery/explore?category=$_category&q=$q');
@@ -69,9 +107,41 @@ class _ExploreScreenState extends State<ExploreScreen> {
   Future<void> _handleProfileTap(Date2User profile) async {
     final action = await Navigator.of(context).push<String>(
       MaterialPageRoute(
-        builder: (_) => ProfileDetailScreen(appState: widget.appState, profile: profile),
+        builder: (_) => ProfileDetailScreen(
+          appState: widget.appState,
+          profile: profile,
+          isMatched: DemoProfiles.existingMatchIds.contains(profile.id),
+          onOpenChat: (matchId, user) => widget.onOpenChat(matchId, user),
+        ),
       ),
     );
+    if (action == null) return;
+
+    if (_isDemo) {
+      if (!mounted) return;
+      if (action == 'like' &&
+          (DemoProfiles.mutualLikeBackIds.contains(profile.id) ||
+              DemoProfiles.existingMatchIds.contains(profile.id))) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => MatchModalScreen(
+              appState: widget.appState,
+              matchedUser: profile,
+              onMessage: () {
+                Navigator.pop(context);
+                widget.onOpenChat('preview-${profile.id}', profile);
+              },
+              onKeepExploring: () => Navigator.pop(context),
+            ),
+          ),
+        );
+      } else if (action == 'pass') {
+        setState(() => _profiles.removeWhere((p) => p.id == profile.id));
+      }
+      return;
+    }
+
     if (action == 'like' || action == 'pass') {
       final res = await widget.appState.api.post('/api/discovery/swipe', {
         'targetUserId': profile.id,
@@ -102,6 +172,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
+    final myInterests = Set<String>.from(widget.appState.currentUser?.interests ?? const []);
+
     return SafeArea(
       child: Column(
         children: [
@@ -137,6 +210,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
               onRefresh: _load,
               color: Date2Colors.ink,
               child: SingleChildScrollView(
+                controller: _scrollCtrl,
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.symmetric(horizontal: Date2Spacing.s24),
                 child: Column(
@@ -227,6 +301,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         ),
                         itemBuilder: (context, i) {
                           final p = _profiles[i];
+                          final shared = p.interests.where(myInterests.contains).toList();
+                          final tagLabel = shared.isNotEmpty
+                              ? shared.first
+                              : (p.interests.isNotEmpty ? p.interests.first : p.city);
                           return GestureDetector(
                             onTap: () => _handleProfileTap(p),
                             child: Container(
@@ -241,6 +319,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                   Date2NetworkImage(
                                     url: p.primaryPhoto,
                                     baseUrl: widget.appState.api.baseUrl,
+                                    alignment: Alignment.topCenter,
                                   ),
                                   Positioned.fill(
                                     child: DecoratedBox(
@@ -270,9 +349,12 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          p.interests.isNotEmpty ? p.interests.first : p.city,
-                                          style: Date2Type.small(Date2Colors.canvas.withValues(alpha: 0.85))
-                                              .copyWith(fontSize: 12),
+                                          tagLabel,
+                                          style: Date2Type.small(
+                                            shared.isNotEmpty
+                                                ? Date2Colors.action
+                                                : Date2Colors.canvas.withValues(alpha: 0.85),
+                                          ).copyWith(fontSize: 12),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),

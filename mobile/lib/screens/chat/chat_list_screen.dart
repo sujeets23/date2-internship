@@ -5,6 +5,7 @@ import '../../services/app_state.dart';
 import '../../theme/date2_theme.dart';
 import '../../widgets/date2_components.dart';
 import 'chat_thread_screen.dart';
+import 'icebreaker_games_screen.dart';
 
 class ChatListScreen extends StatefulWidget {
   final AppState appState;
@@ -43,6 +44,98 @@ class _ChatListScreenState extends State<ChatListScreen> {
   }
 
   Future<void> _load() async {
+    if (widget.appState.currentUser?.id == 'preview-user') {
+      if (!mounted) return;
+      const maya = Date2User(
+        id: 'user-maya',
+        firstName: 'Maya',
+        age: 27,
+        city: 'Brooklyn, NY',
+        interests: ['Film photography', 'Good coffee'],
+        photos: ['https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=800&q=80'],
+      );
+      const jordan = Date2User(
+        id: 'user-jordan',
+        firstName: 'Jordan',
+        age: 28,
+        city: 'Brooklyn, NY',
+        interests: ['Live music'],
+        photos: ['https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=800&q=80'],
+      );
+      const samira = Date2User(
+        id: 'user-samira',
+        firstName: 'Samira',
+        age: 26,
+        city: 'Manhattan, NY',
+        interests: ['Good food'],
+        photos: ['https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=800&q=80'],
+      );
+      const nico = Date2User(
+        id: 'user-nico',
+        firstName: 'Nico',
+        age: 29,
+        city: 'Queens, NY',
+        interests: ['The outdoors'],
+        photos: ['https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=800&q=80'],
+      );
+      setState(() {
+        _newMatches = [
+          const ConversationSummary(matchId: 'preview-maya', user: maya),
+          const ConversationSummary(matchId: 'preview-jordan', user: jordan),
+        ];
+        _conversations = [
+          const ConversationSummary(
+            matchId: 'preview-maya',
+            user: maya,
+            unreadCount: 2,
+            lastMessage: ChatMessage(
+              id: 'p1',
+              matchId: 'preview-maya',
+              senderId: 'user-maya',
+              content: 'That little cinema on the corner?',
+              createdAt: '2026-12-04',
+            ),
+          ),
+          const ConversationSummary(
+            matchId: 'preview-jordan',
+            user: jordan,
+            lastMessage: ChatMessage(
+              id: 'p2',
+              matchId: 'preview-jordan',
+              senderId: 'user-jordan',
+              content: 'I’m making you a playlist.',
+              createdAt: '2026-12-04',
+            ),
+          ),
+          const ConversationSummary(
+            matchId: 'preview-samira',
+            user: samira,
+            unreadCount: 1,
+            lastMessage: ChatMessage(
+              id: 'p3',
+              matchId: 'preview-samira',
+              senderId: 'user-samira',
+              content: 'Sunday at the market sounds perfect.',
+              createdAt: '2026-12-04',
+            ),
+          ),
+          const ConversationSummary(
+            matchId: 'preview-nico',
+            user: nico,
+            lastMessage: ChatMessage(
+              id: 'p4',
+              matchId: 'preview-nico',
+              senderId: 'preview-user',
+              content: 'There’s a trail I think you’d love.',
+              createdAt: '2026-12-03',
+            ),
+          ),
+        ];
+        _totalUnread = 2;
+        _loading = false;
+      });
+      return;
+    }
     try {
       final res = await widget.appState.api.get('/api/chats');
       if (!mounted) return;
@@ -89,6 +182,25 @@ class _ChatListScreenState extends State<ChatListScreen> {
       child: Column(
         children: [
           Date2TopBar(
+            leading: Date2IconButton(
+              icon: Icons.sports_esports_outlined,
+              onTap: () {
+                final target = _conversations.isNotEmpty
+                    ? _conversations.first
+                    : (_newMatches.isNotEmpty ? _newMatches.first : null);
+                if (target != null) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => IcebreakerGamesScreen(
+                        appState: widget.appState,
+                        matchId: target.matchId,
+                        otherUser: target.user,
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
             trailing: _totalUnread > 0
                 ? Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

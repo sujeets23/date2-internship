@@ -22,6 +22,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _emailCtrl = TextEditingController();
   final _codeCtrl = TextEditingController();
   final _newPassCtrl = TextEditingController();
+  final _confirmPassCtrl = TextEditingController();
 
   bool _sentStep = false;
   bool _loading = false;
@@ -33,6 +34,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     _emailCtrl.dispose();
     _codeCtrl.dispose();
     _newPassCtrl.dispose();
+    _confirmPassCtrl.dispose();
     super.dispose();
   }
 
@@ -69,6 +71,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Future<void> _completeReset() async {
+    if (_newPassCtrl.text != _confirmPassCtrl.text) {
+      setState(() => _error = 'Passwords do not match');
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -238,6 +244,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           label: 'New password',
           hint: 'At least 8 characters',
           controller: _newPassCtrl,
+          obscureText: true,
+        ),
+        const SizedBox(height: Date2Spacing.s16),
+        Date2TextField(
+          label: 'Confirm password',
+          hint: 'Re-enter your new password',
+          controller: _confirmPassCtrl,
           obscureText: true,
         ),
         const SizedBox(height: Date2Spacing.s16),

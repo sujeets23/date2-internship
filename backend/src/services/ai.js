@@ -55,7 +55,15 @@ Return JSON with key "suggestions": an array of 3 short, natural, non-cringey re
   return { configured: true, suggestions: result.suggestions || [] };
 }
 
-export async function generateDatePlan({ currentUser, matchUser, vibe }) {
+export async function generateDatePlan({
+  currentUser,
+  matchUser,
+  vibe,
+  budget,
+  neighborhood,
+  preferredDateTime,
+  dietaryPreferences,
+}) {
   if (!isAiConfigured()) {
     return {
       configured: false,
@@ -64,12 +72,15 @@ export async function generateDatePlan({ currentUser, matchUser, vibe }) {
   }
 
   const prompt = `You are Date²'s AI Date Planner.
-Plan a thoughtful first date in ${matchUser.city || currentUser.city || 'Brooklyn, NY'} for ${currentUser.firstName} (interests: ${(currentUser.interests || []).join(', ')}) and ${matchUser.firstName} (interests: ${(matchUser.interests || []).join(', ')}).
+Plan a thoughtful first date in ${neighborhood || matchUser.city || currentUser.city || 'Brooklyn, NY'} for ${currentUser.firstName} (interests: ${(currentUser.interests || []).join(', ')}) and ${matchUser.firstName} (interests: ${(matchUser.interests || []).join(', ')}).
 Requested vibe: ${vibe || 'Casual & creative'}.
+Budget: ${budget || 'Under ₹1,500'}.
+Preferred date/time: ${preferredDateTime || 'This Saturday evening'}.
+Dietary preferences: ${dietaryPreferences || 'None'}.
 Return JSON with keys:
 - "title": catchy short date title
 - "summary": 1-2 sentence overview
-- "stops": array of 3 objects { "time": string, "place": string, "activity": string }
+- "stops": array of 3 objects { "time": string, "place": string, "activity": string, "estimatedCost": string }
 - "estimatedBudget": string`;
 
   const result = await callGemini(prompt);

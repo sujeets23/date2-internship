@@ -1,9 +1,17 @@
 class Date2User {
   final String id;
+  final String username;
   final String firstName;
   final int? age;
   final String city;
   final String pronouns;
+  final String bio;
+  final String genderIdentity;
+  final String sex;
+  final List<String> discoveryPreferences;
+  final String orientation;
+  final bool showOrientation;
+  final List<String> lookingFor;
   final String promptQuestion;
   final String promptAnswer;
   final List<String> interests;
@@ -14,6 +22,7 @@ class Date2User {
   // Private fields (present for current authenticated user)
   final String? email;
   final String? dateOfBirth;
+  final int onboardingStep;
   final bool onboardingComplete;
   final bool emailVerified;
   final bool profileVisible;
@@ -30,10 +39,18 @@ class Date2User {
 
   const Date2User({
     required this.id,
+    this.username = '',
     required this.firstName,
     this.age,
     required this.city,
     this.pronouns = '',
+    this.bio = '',
+    this.genderIdentity = '',
+    this.sex = '',
+    this.discoveryPreferences = const [],
+    this.orientation = '',
+    this.showOrientation = true,
+    this.lookingFor = const [],
     this.promptQuestion = 'A perfect Sunday',
     this.promptAnswer = '',
     this.interests = const [],
@@ -42,6 +59,7 @@ class Date2User {
     this.distanceMiles = 2,
     this.email,
     this.dateOfBirth,
+    this.onboardingStep = 1,
     this.onboardingComplete = false,
     this.emailVerified = false,
     this.profileVisible = true,
@@ -60,10 +78,18 @@ class Date2User {
   factory Date2User.fromJson(Map<String, dynamic> json) {
     return Date2User(
       id: json['id'] as String,
+      username: (json['username'] ?? '') as String,
       firstName: (json['firstName'] ?? '') as String,
       age: json['age'] as int?,
       city: (json['city'] ?? 'Brooklyn, NY') as String,
       pronouns: (json['pronouns'] ?? '') as String,
+      bio: (json['bio'] ?? '') as String,
+      genderIdentity: (json['genderIdentity'] ?? '') as String,
+      sex: (json['sex'] ?? '') as String,
+      discoveryPreferences: List<String>.from(json['discoveryPreferences'] ?? const []),
+      orientation: (json['orientation'] ?? '') as String,
+      showOrientation: (json['showOrientation'] ?? true) as bool,
+      lookingFor: List<String>.from(json['lookingFor'] ?? const []),
       promptQuestion: (json['promptQuestion'] ?? 'A perfect Sunday') as String,
       promptAnswer: (json['promptAnswer'] ?? '') as String,
       interests: List<String>.from(json['interests'] ?? const []),
@@ -72,6 +98,7 @@ class Date2User {
       distanceMiles: (json['distanceMiles'] ?? 2) as int,
       email: json['email'] as String?,
       dateOfBirth: json['dateOfBirth'] as String?,
+      onboardingStep: (json['onboardingStep'] ?? 1) as int,
       onboardingComplete: (json['onboardingComplete'] ?? false) as bool,
       emailVerified: (json['emailVerified'] ?? false) as bool,
       profileVisible: (json['profileVisible'] ?? true) as bool,

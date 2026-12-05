@@ -23,7 +23,10 @@ class IcebreakerGamesScreen extends StatefulWidget {
 class _IcebreakerGamesScreenState extends State<IcebreakerGamesScreen> {
   List<Map<String, dynamic>> _games = [];
   bool _loading = true;
+  bool _soloMode = false;
   String? _selectedThisOrThat;
+  String? _selectedWouldYouRather;
+  String? _selectedTrivia;
 
   final _stmt1Ctrl = TextEditingController();
   final _stmt2Ctrl = TextEditingController();
@@ -45,6 +48,10 @@ class _IcebreakerGamesScreenState extends State<IcebreakerGamesScreen> {
   }
 
   Future<void> _loadGames() async {
+    if (widget.matchId.startsWith('preview-') || _soloMode) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
     try {
       final res = await widget.appState.api.get('/api/chats/${widget.matchId}/games');
       if (mounted) {
@@ -58,16 +65,23 @@ class _IcebreakerGamesScreenState extends State<IcebreakerGamesScreen> {
     }
   }
 
-  Future<void> _startThisOrThat(String pick) async {
-    setState(() => _selectedThisOrThat = pick);
-    await widget.appState.api.post('/api/chats/${widget.matchId}/games', {
-      'gameType': 'this_or_that',
-      'prompt': 'Sunrise coffee OR Late-night bites',
-      'optionA': 'Sunrise coffee',
-      'optionB': 'Late-night bites',
-      'pick': pick,
-    });
-    _loadGames();
+  Future<void> _playQuickGame({
+    required String gameType,
+    required String prompt,
+    required String pick,
+  }) async {
+    if (!_soloMode && !widget.matchId.startsWith('preview-')) {
+      try {
+        await widget.appState.api.post('/api/chats/${widget.matchId}/games', {
+          'gameType': gameType,
+          'prompt': prompt,
+          'pick': pick,
+        });
+        _loadGames();
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    _showScorecard(gameTitle: prompt, myAnswer: pick);
   }
 
   Future<void> _startTwoTruths() async {
@@ -76,16 +90,83 @@ class _IcebreakerGamesScreenState extends State<IcebreakerGamesScreen> {
     final s3 = _stmt3Ctrl.text.trim();
     if (s1.isEmpty || s2.isEmpty || s3.isEmpty) return;
 
-    await widget.appState.api.post('/api/chats/${widget.matchId}/games', {
-      'gameType': 'two_truths',
-      'statements': [s1, s2, s3],
-      'lieIndex': _lieIndex,
-    });
+    if (!_soloMode && !widget.matchId.startsWith('preview-')) {
+      try {
+        await widget.appState.api.post('/api/chats/${widget.matchId}/games', {
+          'gameType': 'two_truths',
+          'statements': [s1, s2, s3],
+          'lieIndex': _lieIndex,
+        });
+      } catch (_) {}
+    }
     _stmt1Ctrl.clear();
     _stmt2Ctrl.clear();
     _stmt3Ctrl.clear();
-    if (mounted) Navigator.pop(context);
-    _loadGames();
+    if (mounted) {
+      Navigator.pop(context);
+      _showScorecard(
+        gameTitle: 'Two Truths & a Lie',
+        myAnswer: 'Lie is #${_lieIndex + 1}',
+      );
+      _loadGames();
+    }
+  }
+
+  void _showScorecard({required String gameTitle, required String myAnswer}) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Date2Colors.canvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Date2Radius.r24)),
+      ),
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(Date2Spacing.s24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Date2Colors.action,
+                  borderRadius: BorderRadius.circular(Date2Radius.pill),
+                ),
+                child: Text('COMPLETED SCORECARD', style: Date2Type.eyebrow(Date2Colors.ink)),
+              ),
+              const SizedBox(height: Date2Spacing.s12),
+              Text(gameTitle, style: Date2Type.heading()),
+              const SizedBox(height: 6),
+              Text(
+                _soloMode
+                    ? 'Solo Mode · Your pick: $myAnswer'
+                    : 'With ${widget.otherUser.firstName} · Your pick: $myAnswer',
+                style: Date2Type.body(Date2Colors.muted),
+              ),
+              const SizedBox(height: Date2Spacing.s24),
+              if (!_soloMode && !widget.matchId.startsWith('preview-'))
+                Date2Button(
+                  label: 'Share Scorecard in Chat',
+                  onPressed: () async {
+                    try {
+                      await widget.appState.api.post('/api/chats/${widget.matchId}/messages', {
+                        'content': '🎮 Scorecard ($gameTitle): My pick — $myAnswer',
+                      });
+                    } catch (_) {}
+                    if (mounted) Navigator.pop(context);
+                  },
+                ),
+              const SizedBox(height: Date2Spacing.s8),
+              Date2Button(
+                label: 'Done',
+                variant: Date2ButtonVariant.secondary,
+                onPressed: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _openTwoTruthsComposer() {
@@ -133,7 +214,7 @@ class _IcebreakerGamesScreenState extends State<IcebreakerGamesScreen> {
                 ),
                 const SizedBox(height: 16),
                 Date2Button(
-                  label: 'Send to ${widget.otherUser.firstName}',
+                  label: _soloMode ? 'Finish round' : 'Send to ${widget.otherUser.firstName}',
                   onPressed: _startTwoTruths,
                 ),
               ],
@@ -172,17 +253,33 @@ class _IcebreakerGamesScreenState extends State<IcebreakerGamesScreen> {
                       'Get to know each other, one round at a time.',
                       style: Date2Type.body(Date2Colors.muted),
                     ),
+                    const SizedBox(height: Date2Spacing.s12),
+                    Row(
+                      children: [
+                        Date2Chip(
+                          label: 'With ${widget.otherUser.firstName}',
+                          selected: !_soloMode,
+                          onTap: () => setState(() => _soloMode = false),
+                        ),
+                        const SizedBox(width: 8),
+                        Date2Chip(
+                          label: 'Solo Mode',
+                          selected: _soloMode,
+                          onTap: () => setState(() => _soloMode = true),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: Date2Spacing.s16),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text('Pick a game', style: Date2Type.label()),
-                        Text('2 games', style: Date2Type.small()),
+                        Text('4 games', style: Date2Type.small()),
                       ],
                     ),
                     const SizedBox(height: Date2Spacing.s12),
 
-                    // 01 / QUICK PICKS — This or That (Solid #E3FF85 Lime Card matching PDF)
+                    // 01 / QUICK PICKS — This or That
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(Date2Spacing.s16),
@@ -208,7 +305,11 @@ class _IcebreakerGamesScreenState extends State<IcebreakerGamesScreen> {
                                 icon: Icons.north_east_rounded,
                                 backgroundColor: Date2Colors.canvas,
                                 size: 34,
-                                onTap: () => _startThisOrThat(_selectedThisOrThat ?? 'Sunrise coffee'),
+                                onTap: () => _playQuickGame(
+                                  gameType: 'this_or_that',
+                                  prompt: 'This or That: Sunrise coffee OR Late-night bites',
+                                  pick: _selectedThisOrThat ?? 'Sunrise coffee',
+                                ),
                               ),
                             ],
                           ),
@@ -229,14 +330,28 @@ class _IcebreakerGamesScreenState extends State<IcebreakerGamesScreen> {
                                 label: 'Sunrise coffee',
                                 selected: _selectedThisOrThat == 'Sunrise coffee',
                                 bg: Date2Colors.canvas,
-                                onTap: () => _startThisOrThat('Sunrise coffee'),
+                                onTap: () {
+                                  setState(() => _selectedThisOrThat = 'Sunrise coffee');
+                                  _playQuickGame(
+                                    gameType: 'this_or_that',
+                                    prompt: 'This or That',
+                                    pick: 'Sunrise coffee',
+                                  );
+                                },
                               ),
                               Text('OR', style: Date2Type.eyebrow(Date2Colors.ink)),
                               _GamePill(
                                 label: 'Late-night bites',
                                 selected: _selectedThisOrThat == 'Late-night bites',
                                 bg: Date2Colors.canvas,
-                                onTap: () => _startThisOrThat('Late-night bites'),
+                                onTap: () {
+                                  setState(() => _selectedThisOrThat = 'Late-night bites');
+                                  _playQuickGame(
+                                    gameType: 'this_or_that',
+                                    prompt: 'This or That',
+                                    pick: 'Late-night bites',
+                                  );
+                                },
                               ),
                             ],
                           ),
@@ -245,7 +360,7 @@ class _IcebreakerGamesScreenState extends State<IcebreakerGamesScreen> {
                     ),
                     const SizedBox(height: Date2Spacing.s16),
 
-                    // 02 / TAKE TURNS — Two Truths & a Lie (White Card with Pink Pill matching PDF)
+                    // 02 / TAKE TURNS — Two Truths & a Lie
                     GestureDetector(
                       onTap: _openTwoTruthsComposer,
                       child: Container(
@@ -300,22 +415,86 @@ class _IcebreakerGamesScreenState extends State<IcebreakerGamesScreen> {
                       ),
                     ),
                     const SizedBox(height: Date2Spacing.s16),
+
+                    // 03 / TRIVIA — Compatibility Trivia
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(Date2Spacing.s12),
+                      padding: const EdgeInsets.all(Date2Spacing.s16),
                       decoration: BoxDecoration(
                         color: Date2Colors.surface,
-                        borderRadius: BorderRadius.circular(Date2Radius.r16),
+                        borderRadius: BorderRadius.circular(Date2Radius.r24),
+                        border: Border.all(color: Date2Colors.border),
                       ),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.chat_bubble_outline_rounded, size: 16, color: Date2Colors.muted),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Choose a game and invite a match from chat.',
-                              style: Date2Type.small(Date2Colors.muted),
-                            ),
+                          Text('03 / TRIVIA', style: Date2Type.eyebrow()),
+                          const SizedBox(height: 4),
+                          Text('Compatibility Trivia', style: Date2Type.heading()),
+                          const SizedBox(height: 4),
+                          Text('Ideal Sunday morning?', style: Date2Type.small(Date2Colors.muted)),
+                          const SizedBox(height: Date2Spacing.s12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: ['Farmers market', 'Sleep in', 'Long run', 'Art museum']
+                                .map((opt) => _GamePill(
+                                      label: opt,
+                                      selected: _selectedTrivia == opt,
+                                      bg: Date2Colors.canvas,
+                                      onTap: () {
+                                        setState(() => _selectedTrivia = opt);
+                                        _playQuickGame(
+                                          gameType: 'compatibility_trivia',
+                                          prompt: 'Compatibility Trivia',
+                                          pick: opt,
+                                        );
+                                      },
+                                    ))
+                                .toList(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: Date2Spacing.s16),
+
+                    // 04 / DILEMMA — Would You Rather
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(Date2Spacing.s16),
+                      decoration: BoxDecoration(
+                        color: Date2Colors.limeSoft,
+                        borderRadius: BorderRadius.circular(Date2Radius.r24),
+                        border: Border.all(color: Date2Colors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('04 / DILEMMA', style: Date2Type.eyebrow()),
+                          const SizedBox(height: 4),
+                          Text('Would You Rather', style: Date2Type.heading()),
+                          const SizedBox(height: 4),
+                          Text('Spontaneous road trip OR Cozy rainy-day movie marathon?',
+                              style: Date2Type.small(Date2Colors.muted)),
+                          const SizedBox(height: Date2Spacing.s12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: ['Road trip', 'Movie marathon']
+                                .map((opt) => _GamePill(
+                                      label: opt,
+                                      selected: _selectedWouldYouRather == opt,
+                                      bg: Date2Colors.canvas,
+                                      onTap: () {
+                                        setState(() => _selectedWouldYouRather = opt);
+                                        _playQuickGame(
+                                          gameType: 'would_you_rather',
+                                          prompt: 'Would You Rather',
+                                          pick: opt,
+                                        );
+                                      },
+                                    ))
+                                .toList(),
                           ),
                         ],
                       ),
@@ -334,7 +513,7 @@ class _IcebreakerGamesScreenState extends State<IcebreakerGamesScreen> {
                             borderRadius: BorderRadius.circular(Date2Radius.r12),
                           ),
                           child: Text(
-                            '${g['gameType'] == 'this_or_that' ? 'This or That' : 'Two Truths & a Lie'} · ${g['status']}',
+                            '${g['gameType']} · ${g['status']}',
                             style: Date2Type.small(Date2Colors.ink),
                           ),
                         ),

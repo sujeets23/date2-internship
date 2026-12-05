@@ -297,12 +297,16 @@ router.post('/:matchId/ai/date-planner', authMiddleware, async (req, res) => {
   const ctx = getAuthorizedMatch(req.params.matchId, req.user.id);
   if (!ctx) return res.status(404).json({ error: 'Conversation not found' });
 
-  const vibe = String(req.body?.vibe || 'Casual & creative');
+  const { vibe, budget, neighborhood, preferredDateTime, dietaryPreferences } = req.body || {};
   try {
     const result = await generateDatePlan({
       currentUser: sanitizeUser(req.user),
       matchUser: sanitizeUser(ctx.otherUser),
-      vibe,
+      vibe: String(vibe || 'Casual & creative'),
+      budget: String(budget || ''),
+      neighborhood: String(neighborhood || ''),
+      preferredDateTime: String(preferredDateTime || ''),
+      dietaryPreferences: String(dietaryPreferences || ''),
     });
     if (!result.configured) {
       return res.status(503).json({ error: result.error, reason: 'ai_not_configured' });
@@ -331,16 +335,22 @@ router.post('/:matchId/games', authMiddleware, (req, res) => {
   if (!ctx) return res.status(404).json({ error: 'Conversation not found' });
 
   const gameType = req.body?.gameType;
-  if (!['this_or_that', 'two_truths'].includes(gameType)) {
+  if (!['this_or_that', 'two_truths', 'compatibility_trivia', 'would_you_rather'].includes(gameType)) {
     return res.status(400).json({ error: 'Unsupported gameType' });
   }
 
   const initialState =
-    gameType === 'this_or_that'
+    gameType === 'this_or_that' || gameType === 'would_you_rather'
       ? {
           prompt: req.body?.prompt || 'Sunrise coffee OR Late-night bites',
           optionA: req.body?.optionA || 'Sunrise coffee',
           optionB: req.body?.optionB || 'Late-night bites',
+          picks: req.body?.pick ? { [req.user.id]: req.body.pick } : {},
+        }
+      : gameType === 'compatibility_trivia'
+      ? {
+          question: req.body?.question || 'Ideal Sunday morning?',
+          options: req.body?.options || ['Farmers market', 'Sleep in', 'Long run', 'Art museum'],
           picks: req.body?.pick ? { [req.user.id]: req.body.pick } : {},
         }
       : {

@@ -157,6 +157,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             );
                           },
                         ),
+                        const Divider(height: 1, color: Date2Colors.border),
+                        _NavRow(
+                          title: 'About Date²',
+                          subtitle: 'Version 1.0 · Good design. Better dates.',
+                          onTap: () => showDialog(
+                            context: context,
+                            builder: (_) => AlertDialog(
+                              title: const Text('About Date²'),
+                              content: const Text('Date² (Date Square) — Intentional dating with verified profiles, AI Wingman, and safer first meetings.'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const Divider(height: 1, color: Date2Colors.border),
+                        _NavRow(
+                          title: 'Terms of Service & Privacy Policy',
+                          subtitle: 'How we protect your data and safety',
+                          onTap: () => showDialog(
+                            context: context,
+                            builder: (_) => AlertDialog(
+                              title: const Text('Terms & Privacy'),
+                              content: const Text('All verification documents and private preferences are access-controlled and never shared publicly without consent.'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+                              ],
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: Date2Spacing.s24),

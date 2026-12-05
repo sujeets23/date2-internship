@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../models/models.dart';
 import '../../services/api_client.dart';
@@ -23,37 +24,91 @@ class SignUpScreen extends StatefulWidget {
 
 class _SignUpScreenState extends State<SignUpScreen> {
   final _nameCtrl = TextEditingController();
+  final _usernameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final _confirmCtrl = TextEditingController();
 
   String? _nameError;
+  String? _usernameError;
+  bool? _usernameAvailable;
+  Timer? _usernameDebounce;
   String? _emailError;
   String? _passwordError;
+  String? _confirmError;
   String? _serverError;
   bool _loading = false;
 
   @override
   void dispose() {
+    _usernameDebounce?.cancel();
     _nameCtrl.dispose();
+    _usernameCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
+    _confirmCtrl.dispose();
     super.dispose();
+  }
+
+  void _onUsernameChanged(String value) {
+    _usernameDebounce?.cancel();
+    final cleaned = value.trim().toLowerCase();
+    if (cleaned.length < 3) {
+      setState(() {
+        _usernameAvailable = null;
+        _usernameError = null;
+      });
+      return;
+    }
+    _usernameDebounce = Timer(const Duration(milliseconds: 350), () async {
+      try {
+        final res = await widget.appState.api.get('/api/auth/check-username?username=${Uri.encodeComponent(cleaned)}');
+        if (!mounted) return;
+        setState(() {
+          _usernameAvailable = res['available'] == true;
+          _usernameError = _usernameAvailable == false ? (res['reason'] ?? 'Username is already taken') as String : null;
+        });
+      } catch (_) {}
+    });
+  }
+
+  String _passwordStrengthLabel(String p) {
+    if (p.isEmpty) return '';
+    int score = 0;
+    if (p.length >= 8) score++;
+    if (RegExp(r'[A-Z]').hasMatch(p) && RegExp(r'[0-9]').hasMatch(p)) score++;
+    if (RegExp(r'[^A-Za-z0-9]').hasMatch(p) && p.length >= 10) score++;
+    if (score >= 3) return 'Strong';
+    if (score == 2) return 'Fair';
+    return 'Weak';
   }
 
   Future<void> _submit() async {
     setState(() {
       _nameError = null;
+      _usernameError = null;
       _emailError = null;
       _passwordError = null;
+      _confirmError = null;
       _serverError = null;
     });
 
     final name = _nameCtrl.text.trim();
+    final username = _usernameCtrl.text.trim().toLowerCase();
     final email = _emailCtrl.text.trim();
     final password = _passwordCtrl.text;
+    final confirm = _confirmCtrl.text;
 
     if (name.isEmpty) {
       setState(() => _nameError = 'Enter your first name');
+      return;
+    }
+    if (!RegExp(r'^[a-z0-9_]{3,24}$').hasMatch(username)) {
+      setState(() => _usernameError = 'Use 3-24 letters, numbers, or underscores');
+      return;
+    }
+    if (_usernameAvailable == false) {
+      setState(() => _usernameError = 'This username is already taken');
       return;
     }
     if (email.isEmpty || !email.contains('@')) {
@@ -64,11 +119,16 @@ class _SignUpScreenState extends State<SignUpScreen> {
       setState(() => _passwordError = 'Password must be at least 8 characters');
       return;
     }
+    if (confirm != password) {
+      setState(() => _confirmError = 'Passwords do not match');
+      return;
+    }
 
     setState(() => _loading = true);
     try {
       final res = await widget.appState.api.post('/api/auth/register', {
         'firstName': name,
+        'username': username,
         'email': email,
         'password': password,
       });
@@ -126,6 +186,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     ),
                     const SizedBox(height: Date2Spacing.s16),
                     Date2TextField(
+                      label: 'Username',
+                      hint: 'alex_nyc',
+                      controller: _usernameCtrl,
+                      errorText: _usernameError,
+                      helperText: _usernameAvailable == true ? 'Username available ✓' : null,
+                      onChanged: _onUsernameChanged,
+                    ),
+                    const SizedBox(height: Date2Spacing.s16),
+                    Date2TextField(
                       label: 'Email',
                       hint: 'you@example.com',
                       controller: _emailCtrl,
@@ -139,6 +208,18 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       controller: _passwordCtrl,
                       obscureText: true,
                       errorText: _passwordError,
+                      helperText: _passwordCtrl.text.isNotEmpty
+                          ? 'Strength: ${_passwordStrengthLabel(_passwordCtrl.text)}'
+                          : null,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    const SizedBox(height: Date2Spacing.s16),
+                    Date2TextField(
+                      label: 'Confirm password',
+                      hint: 'Re-enter your password',
+                      controller: _confirmCtrl,
+                      obscureText: true,
+                      errorText: _confirmError,
                     ),
                     const SizedBox(height: Date2Spacing.s24),
                     Date2Button(

@@ -185,6 +185,18 @@ export function initDb() {
     db.exec("ALTER TABLE kyc_submissions ADD COLUMN id_number_masked TEXT DEFAULT '';");
     db.exec("ALTER TABLE kyc_submissions ADD COLUMN id_back_path TEXT DEFAULT '';");
   }
+  if (!cols.includes('username')) {
+    db.exec("ALTER TABLE users ADD COLUMN username TEXT DEFAULT '';");
+    db.exec("ALTER TABLE users ADD COLUMN bio TEXT DEFAULT '';");
+    db.exec("ALTER TABLE users ADD COLUMN gender_identity TEXT DEFAULT '';");
+    db.exec("ALTER TABLE users ADD COLUMN sex TEXT DEFAULT '';");
+    db.exec("ALTER TABLE users ADD COLUMN discovery_preferences TEXT DEFAULT '[]';");
+    db.exec("ALTER TABLE users ADD COLUMN orientation TEXT DEFAULT '';");
+    db.exec("ALTER TABLE users ADD COLUMN show_orientation INTEGER DEFAULT 1;");
+    db.exec("ALTER TABLE users ADD COLUMN looking_for TEXT DEFAULT '[]';");
+    db.exec("ALTER TABLE users ADD COLUMN onboarding_step INTEGER DEFAULT 1;");
+    db.prepare("UPDATE users SET username = 'alex' WHERE id = 'user-alex'").run();
+  }
   db.prepare("UPDATE users SET subscription_plan = 'plan_50' WHERE subscription_plan = 'monthly_99'").run();
 
   seedIfEmpty();

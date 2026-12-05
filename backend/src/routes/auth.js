@@ -11,12 +11,18 @@ const router = express.Router();
 
 const registerSchema = z.object({
   firstName: z.string().trim().min(1, 'First name is required').max(40),
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9_]{3,24}$/, 'Username must be 3-24 letters, numbers, or underscores')
+    .optional(),
   email: z.string().trim().email('Enter a valid email address').toLowerCase(),
   password: z.string().min(8, 'Password must be at least 8 characters').max(128),
 });
 
 const loginSchema = z.object({
-  email: z.string().trim().email('Enter a valid email address').toLowerCase(),
+  email: z.string().trim().min(1, 'Email or username is required').toLowerCase(),
   password: z.string().min(1, 'Password is required'),
 });
 
@@ -30,6 +36,15 @@ function createOtp(userId, email, purpose) {
   return code;
 }
 
+router.get('/check-username', (req, res) => {
+  const username = String(req.query.username || '').trim().toLowerCase();
+  if (!/^[a-z0-9_]{3,24}$/.test(username)) {
+    return res.json({ available: false, reason: 'Use 3-24 letters, numbers, or _' });
+  }
+  const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
+  res.json({ available: !existing });
+});
+
 router.post('/register', async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -37,16 +52,21 @@ router.post('/register', async (req, res) => {
   }
 
   const { firstName, email, password } = parsed.data;
+  const username = parsed.data.username || email.split('@')[0].replace(/[^a-z0-9_]/g, '_').slice(0, 20);
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
   if (existing) {
     return res.status(409).json({ error: 'An account with this email already exists' });
+  }
+  const existingUser = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
+  if (existingUser) {
+    return res.status(409).json({ error: 'This username is already taken' });
   }
 
   const id = uuidv4();
   const passwordHash = bcrypt.hashSync(password, 10);
   db.prepare(
-    `INSERT INTO users (id, email, password_hash, first_name, onboarding_complete, email_verified) VALUES (?, ?, ?, ?, 0, 0)`
-  ).run(id, email, passwordHash, firstName);
+    `INSERT INTO users (id, username, email, password_hash, first_name, onboarding_complete, email_verified, onboarding_step) VALUES (?, ?, ?, ?, ?, 0, 0, 1)`
+  ).run(id, username, email, passwordHash, firstName);
 
   const code = createOtp(id, email, 'verify_email');
   const emailResult = await sendTransactionalEmail({
@@ -71,8 +91,8 @@ router.post('/login', (req, res) => {
     return res.status(400).json({ error: parsed.error.issues[0].message });
   }
 
-  const { email, password } = parsed.data;
-  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  const { email: identifier, password } = parsed.data;
+  const user = db.prepare('SELECT * FROM users WHERE email = ? OR username = ?').get(identifier, identifier);
   if (!user || !bcrypt.compareSync(password, user.password_hash)) {
     return res.status(401).json({ error: 'Invalid email or password' });
   }

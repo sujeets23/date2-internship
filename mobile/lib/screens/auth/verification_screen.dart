@@ -63,12 +63,22 @@ class _VerificationScreenState extends State<VerificationScreen> {
   bool _backSizeOk = true;
 
   static const _countries = ['United States', 'India', 'United Kingdom', 'Canada', 'Australia'];
-  static const _docTypes = [
-    ('State ID card', 'Use a photo of the front and back.'),
-    ("Driver's License", 'Use a photo of the front and back.'),
-    ('Passport', 'Use a clear photo of the photo page.'),
-    ('National ID', 'Use a photo of the front and back.'),
-  ];
+  List<(String, String)> get _docsForCountry {
+    if (_country == 'India') {
+      return const [
+        ('Aadhaar', 'Use a photo of the front and back.'),
+        ('PAN', 'Use a clear photo of your PAN card.'),
+        ('Passport', 'Use a clear photo of the photo page.'),
+        ("Driver's License", 'Use a photo of the front and back.'),
+      ];
+    }
+    return const [
+      ('State ID card', 'Use a photo of the front and back.'),
+      ("Driver's License", 'Use a photo of the front and back.'),
+      ('Passport', 'Use a clear photo of the photo page.'),
+      ('National ID', 'Use a photo of the front and back.'),
+    ];
+  }
 
   @override
   void initState() {
@@ -661,7 +671,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
               style: Date2Type.body(Date2Colors.muted),
             ),
             const SizedBox(height: Date2Spacing.s24),
-            for (final doc in _docTypes)
+            for (final doc in _docsForCountry)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Material(

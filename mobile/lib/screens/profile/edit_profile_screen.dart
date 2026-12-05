@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import '../../models/models.dart';
 import '../../services/api_client.dart';
 import '../../services/app_state.dart';
 import '../../theme/date2_theme.dart';
 import '../../widgets/date2_components.dart';
+import '../../widgets/date2_photo_grid.dart';
+import '../discovery/profile_detail_screen.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final AppState appState;
@@ -18,14 +19,12 @@ class EditProfileScreen extends StatefulWidget {
 class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _cityCtrl;
+  late final TextEditingController _bioCtrl;
   late final TextEditingController _promptCtrl;
   late List<String> _photos;
   late Set<String> _interests;
   bool _saving = false;
-  bool _uploading = false;
   String? _error;
-
-  final _picker = ImagePicker();
 
   static const _allInterests = [
     'Film photos',
@@ -47,6 +46,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final u = widget.appState.currentUser!;
     _nameCtrl = TextEditingController(text: u.firstName);
     _cityCtrl = TextEditingController(text: u.city);
+    _bioCtrl = TextEditingController(text: u.bio);
     _promptCtrl = TextEditingController(text: u.promptAnswer);
     _photos = List<String>.from(u.photos);
     _interests = Set<String>.from(u.interests);
@@ -56,29 +56,71 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   void dispose() {
     _nameCtrl.dispose();
     _cityCtrl.dispose();
+    _bioCtrl.dispose();
     _promptCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _addPhoto() async {
-    final file = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
-    if (file == null) return;
-    setState(() => _uploading = true);
-    try {
-      final url = await widget.appState.api.uploadPhoto(file);
-      setState(() => _photos.add(url));
-    } on ApiException catch (e) {
-      setState(() => _error = e.message);
-    } finally {
-      if (mounted) setState(() => _uploading = false);
-    }
+  Date2User _buildUpdatedLocalUser() {
+    final u = widget.appState.currentUser!;
+    return Date2User(
+      id: u.id,
+      username: u.username,
+      firstName: _nameCtrl.text.trim(),
+      age: u.age,
+      city: _cityCtrl.text.trim(),
+      pronouns: u.pronouns,
+      bio: _bioCtrl.text.trim(),
+      genderIdentity: u.genderIdentity,
+      sex: u.sex,
+      discoveryPreferences: u.discoveryPreferences,
+      orientation: u.orientation,
+      showOrientation: u.showOrientation,
+      lookingFor: u.lookingFor,
+      promptQuestion: u.promptQuestion,
+      promptAnswer: _promptCtrl.text.trim(),
+      interests: _interests.toList(),
+      photos: _photos,
+      kycStatus: u.kycStatus,
+      distanceMiles: u.distanceMiles,
+      email: u.email,
+      dateOfBirth: u.dateOfBirth,
+      onboardingStep: u.onboardingStep,
+      onboardingComplete: u.onboardingComplete,
+      emailVerified: u.emailVerified,
+      profileVisible: u.profileVisible,
+      notifyMatches: u.notifyMatches,
+      notifyMessages: u.notifyMessages,
+      filterMinAge: u.filterMinAge,
+      filterMaxAge: u.filterMaxAge,
+      filterMaxDistance: u.filterMaxDistance,
+      filterInterests: u.filterInterests,
+      subscriptionStatus: u.subscriptionStatus,
+      subscriptionPlan: u.subscriptionPlan,
+      subscriptionExpiresAt: u.subscriptionExpiresAt,
+      hasActiveSubscription: u.hasActiveSubscription,
+    );
   }
 
   Future<void> _save() async {
+    if (_photos.isEmpty) {
+      setState(() => _error = 'Please keep at least 1 photo on your profile.');
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
     });
+
+    if (widget.appState.currentUser?.id == 'preview-user' || widget.appState.api.token == null) {
+      widget.appState.updateUser(_buildUpdatedLocalUser());
+      if (mounted) {
+        setState(() => _saving = false);
+        Navigator.pop(context);
+      }
+      return;
+    }
+
     try {
       final res = await widget.appState.api.put('/api/profile', {
         'firstName': _nameCtrl.text.trim(),
@@ -136,67 +178,23 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       ),
                       const SizedBox(height: Date2Spacing.s12),
                     ],
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text('Photos', style: Date2Type.label()),
-                        Text('${_photos.length} of 6', style: Date2Type.small()),
-                      ],
-                    ),
-                    const SizedBox(height: Date2Spacing.s8),
-                    GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: 6,
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        crossAxisSpacing: 10,
-                        mainAxisSpacing: 10,
-                        childAspectRatio: 0.85,
-                      ),
-                      itemBuilder: (context, i) {
-                        if (i < _photos.length) {
-                          return Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              Date2NetworkImage(
-                                url: _photos[i],
-                                baseUrl: widget.appState.api.baseUrl,
-                                borderRadius: BorderRadius.circular(Date2Radius.r12),
-                              ),
-                              Positioned(
-                                right: 4,
-                                top: 4,
-                                child: Date2IconButton(
-                                  icon: Icons.close_rounded,
-                                  size: 24,
-                                  onTap: () => setState(() => _photos.removeAt(i)),
-                                ),
-                              ),
-                            ],
-                          );
-                        }
-                        return GestureDetector(
-                          onTap: _uploading ? null : _addPhoto,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: Date2Colors.surface,
-                              borderRadius: BorderRadius.circular(Date2Radius.r12),
-                              border: Border.all(color: Date2Colors.border),
-                            ),
-                            child: Center(
-                              child: _uploading && i == _photos.length
-                                  ? const CircularProgressIndicator(strokeWidth: 2, color: Date2Colors.ink)
-                                  : const Icon(Icons.add_rounded, color: Date2Colors.ink),
-                            ),
-                          ),
-                        );
-                      },
+                    Date2PhotoGrid(
+                      appState: widget.appState,
+                      photos: _photos,
+                      onChanged: (next) => setState(() => _photos = next),
                     ),
                     const SizedBox(height: Date2Spacing.s16),
                     Date2TextField(label: 'First name', hint: 'Alex', controller: _nameCtrl),
                     const SizedBox(height: Date2Spacing.s16),
                     Date2TextField(label: 'Location', hint: 'Brooklyn, NY', controller: _cityCtrl),
+                    const SizedBox(height: Date2Spacing.s16),
+                    Date2TextField(
+                      label: 'About Me',
+                      hint: 'A short bio in your own voice…',
+                      controller: _bioCtrl,
+                      maxLines: 3,
+                      maxLength: 280,
+                    ),
                     const SizedBox(height: Date2Spacing.s16),
                     Text('Interests', style: Date2Type.label()),
                     const SizedBox(height: Date2Spacing.s8),
@@ -229,6 +227,22 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       maxLength: 150,
                     ),
                     const SizedBox(height: Date2Spacing.s24),
+                    Date2Button(
+                      label: 'Preview My Profile',
+                      variant: Date2ButtonVariant.secondary,
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => ProfileDetailScreen(
+                              appState: widget.appState,
+                              profile: _buildUpdatedLocalUser(),
+                              isPreview: true,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: Date2Spacing.s12),
                     Date2Button(
                       label: 'Save changes',
                       loading: _saving,

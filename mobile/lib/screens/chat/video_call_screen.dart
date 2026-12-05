@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../../models/models.dart';
 import '../../services/app_state.dart';
 import '../../theme/date2_theme.dart';
 import '../../widgets/date2_components.dart';
+import '../safety/report_profile_screen.dart';
 
 class VideoCallScreen extends StatefulWidget {
   final AppState appState;
@@ -27,17 +29,26 @@ class VideoCallScreen extends StatefulWidget {
 
 class _VideoCallScreenState extends State<VideoCallScreen> {
   late final String _callId;
-  String _status = 'ringing'; // ringing | active | ended
+  String _status = 'ringing'; // ringing | active | declined | expired
   bool _muted = false;
   bool _cameraOff = false;
+  bool _speakerOn = true;
   int _seconds = 0;
   Timer? _timer;
+  Timer? _ringTimeoutTimer;
   StreamSubscription<Map<String, dynamic>>? _wsSub;
+
+  final _localRenderer = RTCVideoRenderer();
+  final _remoteRenderer = RTCVideoRenderer();
+  bool _renderersReady = false;
+  RTCPeerConnection? _pc;
+  MediaStream? _localStream;
 
   @override
   void initState() {
     super.initState();
     _callId = widget.incomingCallId ?? 'call-${DateTime.now().millisecondsSinceEpoch}';
+    _initRenderers();
 
     if (widget.isCaller) {
       widget.appState.sendWs({
@@ -50,19 +61,150 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
           'callerPhoto': widget.appState.currentUser?.primaryPhoto ?? '',
         },
       });
-    } else {
-      _status = 'ringing';
     }
 
-    _wsSub = widget.appState.wsEvents.listen((event) {
+    // 45-second mutual-consent ring timeout
+    _ringTimeoutTimer = Timer(const Duration(seconds: 45), () {
+      if (mounted && _status == 'ringing') {
+        setState(() => _status = 'expired');
+        widget.appState.sendWs({
+          'type': 'call:end',
+          'callId': _callId,
+          'matchId': widget.matchId,
+        });
+      }
+    });
+
+    _wsSub = widget.appState.wsEvents.listen((event) async {
       if (event['callId'] != _callId) return;
       final type = event['type'] as String?;
       if (type == 'call:accepted') {
+        _ringTimeoutTimer?.cancel();
         _startTimer();
-      } else if (type == 'call:declined' || type == 'call:ended') {
+        await _startWebRtc(createOffer: widget.isCaller);
+      } else if (type == 'call:signal') {
+        await _handleSignal(event['payload'] as Map<String, dynamic>? ?? const {});
+      } else if (type == 'call:declined') {
+        _ringTimeoutTimer?.cancel();
+        if (mounted) setState(() => _status = 'declined');
+      } else if (type == 'call:ended') {
+        _ringTimeoutTimer?.cancel();
         if (mounted) Navigator.pop(context);
       }
     });
+  }
+
+  Future<void> _initRenderers() async {
+    await _localRenderer.initialize();
+    await _remoteRenderer.initialize();
+    if (mounted) setState(() => _renderersReady = true);
+  }
+
+  // Media starts ONLY after mutual consent (call:accept / call:accepted)
+  Future<void> _startWebRtc({required bool createOffer}) async {
+    try {
+      final config = <String, dynamic>{
+        'iceServers': [
+          {'urls': 'stun:stun.l.google.com:19302'},
+        ],
+      };
+      _pc = await createPeerConnection(config);
+
+      _pc!.onIceCandidate = (RTCIceCandidate candidate) {
+        if (candidate.candidate != null) {
+          widget.appState.sendWs({
+            'type': 'call:signal',
+            'callId': _callId,
+            'targetUserId': widget.otherUser.id,
+            'payload': {
+              'kind': 'ice',
+              'candidate': candidate.candidate,
+              'sdpMid': candidate.sdpMid,
+              'sdpMLineIndex': candidate.sdpMLineIndex,
+            },
+          });
+        }
+      };
+
+      _pc!.onTrack = (RTCTrackEvent event) {
+        if (event.streams.isNotEmpty && mounted) {
+          setState(() {
+            _remoteRenderer.srcObject = event.streams.first;
+          });
+        }
+      };
+
+      _localStream = await navigator.mediaDevices.getUserMedia({
+        'audio': true,
+        'video': {'facingMode': 'user'},
+      });
+      if (mounted) {
+        setState(() {
+          _localRenderer.srcObject = _localStream;
+        });
+      }
+      for (final track in _localStream!.getTracks()) {
+        await _pc!.addTrack(track, _localStream!);
+      }
+
+      if (createOffer) {
+        final offer = await _pc!.createOffer();
+        await _pc!.setLocalDescription(offer);
+        widget.appState.sendWs({
+          'type': 'call:signal',
+          'callId': _callId,
+          'targetUserId': widget.otherUser.id,
+          'payload': {
+            'kind': 'sdp',
+            'type': offer.type,
+            'sdp': offer.sdp,
+          },
+        });
+      }
+    } catch (_) {
+      // Emulator or device without camera/mic hardware still preserves call UI & signaling
+    }
+  }
+
+  Future<void> _handleSignal(Map<String, dynamic> payload) async {
+    if (_pc == null) {
+      await _startWebRtc(createOffer: false);
+    }
+    if (_pc == null) return;
+
+    final kind = payload['kind'] as String?;
+    if (kind == 'sdp') {
+      final sdp = payload['sdp'] as String?;
+      final type = payload['type'] as String?;
+      if (sdp != null && type != null) {
+        await _pc!.setRemoteDescription(RTCSessionDescription(sdp, type));
+        if (type == 'offer') {
+          final answer = await _pc!.createAnswer();
+          await _pc!.setLocalDescription(answer);
+          widget.appState.sendWs({
+            'type': 'call:signal',
+            'callId': _callId,
+            'targetUserId': widget.otherUser.id,
+            'payload': {
+              'kind': 'sdp',
+              'type': answer.type,
+              'sdp': answer.sdp,
+            },
+          });
+        }
+      }
+    } else if (kind == 'ice') {
+      final cand = payload['candidate'] as String?;
+      if (cand != null) {
+        await _pc!.addCandidate(
+          RTCIceCandidate(
+            cand,
+            payload['sdpMid'] as String?,
+            payload['sdpMLineIndex'] as int?,
+          ),
+        );
+      }
+    }
   }
 
   void _startTimer() {
@@ -73,16 +215,45 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     });
   }
 
-  void _accept() {
+  Future<void> _accept() async {
+    _ringTimeoutTimer?.cancel();
     widget.appState.sendWs({
       'type': 'call:accept',
       'callId': _callId,
       'matchId': widget.matchId,
     });
     _startTimer();
+    await _startWebRtc(createOffer: false);
+  }
+
+  void _toggleMute() {
+    setState(() => _muted = !_muted);
+    for (final t in _localStream?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
+      t.enabled = !_muted;
+    }
+  }
+
+  void _toggleCamera() {
+    setState(() => _cameraOff = !_cameraOff);
+    for (final t in _localStream?.getVideoTracks() ?? const <MediaStreamTrack>[]) {
+      t.enabled = !_cameraOff;
+    }
+  }
+
+  Future<void> _flipCamera() async {
+    final tracks = _localStream?.getVideoTracks() ?? const <MediaStreamTrack>[];
+    if (tracks.isNotEmpty) {
+      await Helper.switchCamera(tracks.first);
+    }
+  }
+
+  Future<void> _toggleSpeaker() async {
+    setState(() => _speakerOn = !_speakerOn);
+    await Helper.setSpeakerphoneOn(_speakerOn);
   }
 
   void _endCall() {
+    _ringTimeoutTimer?.cancel();
     widget.appState.sendWs({
       'type': _status == 'ringing' && !widget.isCaller ? 'call:decline' : 'call:end',
       'callId': _callId,
@@ -94,7 +265,12 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _ringTimeoutTimer?.cancel();
     _wsSub?.cancel();
+    _localStream?.dispose();
+    _pc?.close();
+    _localRenderer.dispose();
+    _remoteRenderer.dispose();
     super.dispose();
   }
 
@@ -107,6 +283,8 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   @override
   Widget build(BuildContext context) {
     final me = widget.appState.currentUser;
+    final hasRemoteVideo = _renderersReady && _remoteRenderer.srcObject != null;
+    final hasLocalVideo = _renderersReady && _localRenderer.srcObject != null && !_cameraOff;
 
     return Scaffold(
       backgroundColor: Date2Colors.canvas,
@@ -123,9 +301,26 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                     icon: Icons.arrow_back_rounded,
                     onTap: _endCall,
                   ),
-                  Date2IconButton(
-                    icon: Icons.more_horiz_rounded,
-                    onTap: () {},
+                  Row(
+                    children: [
+                      Date2IconButton(
+                        icon: _speakerOn ? Icons.volume_up_outlined : Icons.hearing_outlined,
+                        onTap: _toggleSpeaker,
+                      ),
+                      const SizedBox(width: 8),
+                      Date2IconButton(
+                        icon: Icons.flag_outlined,
+                        iconColor: Date2Colors.danger,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => ReportProfileScreen(
+                              appState: widget.appState,
+                              targetUser: widget.otherUser,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -148,10 +343,13 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      Date2NetworkImage(
-                        url: widget.otherUser.primaryPhoto,
-                        baseUrl: widget.appState.api.baseUrl,
-                      ),
+                      if (hasRemoteVideo)
+                        RTCVideoView(_remoteRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
+                      else
+                        Date2NetworkImage(
+                          url: widget.otherUser.primaryPhoto,
+                          baseUrl: widget.appState.api.baseUrl,
+                        ),
                       Positioned.fill(
                         child: DecoratedBox(
                           decoration: BoxDecoration(
@@ -190,7 +388,13 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                _status == 'active' ? _formattedTimer : 'Waiting…',
+                                _status == 'active'
+                                    ? _formattedTimer
+                                    : _status == 'declined'
+                                        ? 'Declined'
+                                        : _status == 'expired'
+                                            ? 'No answer'
+                                            : 'Waiting…',
                                 style: Date2Type.eyebrow(Date2Colors.ink),
                               ),
                             ],
@@ -219,7 +423,13 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              if (!_cameraOff && me != null && me.primaryPhoto.isNotEmpty)
+                              if (hasLocalVideo)
+                                RTCVideoView(
+                                  _localRenderer,
+                                  mirror: true,
+                                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                                )
+                              else if (!_cameraOff && me != null && me.primaryPhoto.isNotEmpty)
                                 Date2NetworkImage(
                                   url: me.primaryPhoto,
                                   baseUrl: widget.appState.api.baseUrl,
@@ -255,7 +465,13 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
               ),
               const SizedBox(height: Date2Spacing.s24),
 
-              if (_status == 'ringing' && !widget.isCaller)
+              if (_status == 'declined' || _status == 'expired')
+                Date2Button(
+                  label: 'Close',
+                  variant: Date2ButtonVariant.secondary,
+                  onPressed: () => Navigator.pop(context),
+                )
+              else if (_status == 'ringing' && !widget.isCaller)
                 Row(
                   children: [
                     Expanded(
@@ -282,18 +498,18 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                       icon: _muted ? Icons.mic_off_rounded : Icons.mic_none_rounded,
                       label: 'Mute',
                       active: _muted,
-                      onTap: () => setState(() => _muted = !_muted),
+                      onTap: _toggleMute,
                     ),
                     _CallControl(
                       icon: _cameraOff ? Icons.videocam_off_rounded : Icons.videocam_outlined,
                       label: 'Camera',
                       active: _cameraOff,
-                      onTap: () => setState(() => _cameraOff = !_cameraOff),
+                      onTap: _toggleCamera,
                     ),
                     _CallControl(
                       icon: Icons.flip_camera_ios_outlined,
                       label: 'Flip',
-                      onTap: () {},
+                      onTap: _flipCamera,
                     ),
                     _CallControl(
                       icon: Icons.call_end_rounded,

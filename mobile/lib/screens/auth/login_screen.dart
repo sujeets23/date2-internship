@@ -48,8 +48,8 @@ class _LoginScreenState extends State<LoginScreen> {
     final email = _emailCtrl.text.trim();
     final password = _passwordCtrl.text;
 
-    if (email.isEmpty || !email.contains('@')) {
-      setState(() => _emailError = 'Enter a valid email address');
+    if (email.isEmpty) {
+      setState(() => _emailError = 'Enter your email or username');
       return;
     }
     if (password.isEmpty) {
@@ -110,8 +110,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: Date2Spacing.s16),
                     ],
                     Date2TextField(
-                      label: 'Email',
-                      hint: 'you@example.com',
+                      label: 'Email or username',
+                      hint: 'you@example.com or alex',
                       controller: _emailCtrl,
                       keyboardType: TextInputType.emailAddress,
                       errorText: _emailError,

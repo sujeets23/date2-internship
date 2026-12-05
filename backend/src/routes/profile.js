@@ -34,20 +34,120 @@ function computeAge(dobStr) {
   return age;
 }
 
+router.put('/onboarding-draft', authMiddleware, (req, res) => {
+  const {
+    onboardingStep,
+    firstName,
+    dateOfBirth,
+    city,
+    bio,
+    photos,
+    genderIdentity,
+    sex,
+    discoveryPreferences,
+    profileVisible,
+    pronouns,
+    orientation,
+    showOrientation,
+    lookingFor,
+    interests,
+    promptQuestion,
+    promptAnswer,
+  } = req.body || {};
+
+  const age = dateOfBirth ? computeAge(dateOfBirth) : null;
+
+  db.prepare(`
+    UPDATE users SET
+      onboarding_step = COALESCE(?, onboarding_step),
+      first_name = COALESCE(?, first_name),
+      date_of_birth = COALESCE(?, date_of_birth),
+      age = COALESCE(?, age),
+      city = COALESCE(?, city),
+      bio = COALESCE(?, bio),
+      photos = COALESCE(?, photos),
+      gender_identity = COALESCE(?, gender_identity),
+      sex = COALESCE(?, sex),
+      discovery_preferences = COALESCE(?, discovery_preferences),
+      profile_visible = COALESCE(?, profile_visible),
+      pronouns = COALESCE(?, pronouns),
+      orientation = COALESCE(?, orientation),
+      show_orientation = COALESCE(?, show_orientation),
+      looking_for = COALESCE(?, looking_for),
+      interests = COALESCE(?, interests),
+      prompt_question = COALESCE(?, prompt_question),
+      prompt_answer = COALESCE(?, prompt_answer),
+      updated_at = datetime('now')
+    WHERE id = ?
+  `).run(
+    Number.isFinite(onboardingStep) ? onboardingStep : null,
+    firstName ? String(firstName).trim() : null,
+    dateOfBirth || null,
+    age,
+    city ? String(city).trim() : null,
+    bio !== undefined ? String(bio).trim().slice(0, 280) : null,
+    Array.isArray(photos) ? JSON.stringify(photos.slice(0, 6)) : null,
+    genderIdentity !== undefined ? String(genderIdentity).trim() : null,
+    sex !== undefined ? String(sex).trim() : null,
+    Array.isArray(discoveryPreferences) ? JSON.stringify(discoveryPreferences) : null,
+    typeof profileVisible === 'boolean' ? (profileVisible ? 1 : 0) : null,
+    pronouns !== undefined ? String(pronouns).trim() : null,
+    orientation !== undefined ? String(orientation).trim() : null,
+    typeof showOrientation === 'boolean' ? (showOrientation ? 1 : 0) : null,
+    Array.isArray(lookingFor) ? JSON.stringify(lookingFor) : null,
+    Array.isArray(interests) ? JSON.stringify(interests.slice(0, 8)) : null,
+    promptQuestion ? String(promptQuestion).trim() : null,
+    promptAnswer !== undefined ? String(promptAnswer).trim().slice(0, 150) : null,
+    req.user.id
+  );
+
+  const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  res.json({ user: sanitizeUser(updated, { includePrivate: true }) });
+});
+
+router.post('/onboarding-reset', authMiddleware, (req, res) => {
+  db.prepare(`
+    UPDATE users SET
+      onboarding_complete = 0,
+      onboarding_step = 1,
+      bio = '',
+      gender_identity = '',
+      sex = '',
+      discovery_preferences = '[]',
+      pronouns = '',
+      orientation = '',
+      looking_for = '[]',
+      interests = '[]',
+      photos = '[]',
+      updated_at = datetime('now')
+    WHERE id = ?
+  `).run(req.user.id);
+  const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  res.json({ user: sanitizeUser(updated, { includePrivate: true }) });
+});
+
 router.put('/onboarding', authMiddleware, (req, res) => {
   const {
     firstName,
     dateOfBirth,
     city,
+    bio,
     pronouns,
+    genderIdentity,
+    sex,
+    discoveryPreferences,
+    profileVisible,
+    orientation,
+    showOrientation,
+    lookingFor,
     photos,
     interests,
     promptQuestion,
     promptAnswer,
   } = req.body || {};
 
-  if (!firstName || !dateOfBirth || !city) {
-    return res.status(400).json({ error: 'First name, date of birth, and city are required' });
+  if (!firstName || !dateOfBirth) {
+    return res.status(400).json({ error: 'First name and date of birth are required' });
   }
   const age = computeAge(dateOfBirth);
   if (!age || age < 18) {
@@ -56,11 +156,8 @@ router.put('/onboarding', authMiddleware, (req, res) => {
   if (!Array.isArray(photos) || photos.length < 1) {
     return res.status(400).json({ error: 'Please add at least 1 profile photo' });
   }
-  if (!Array.isArray(interests) || interests.length < 3 || interests.length > 5) {
-    return res.status(400).json({ error: 'Please select 3 to 5 interests' });
-  }
-  if (!promptAnswer || String(promptAnswer).trim().length < 3) {
-    return res.status(400).json({ error: 'Please answer your opener prompt' });
+  if (!Array.isArray(interests) || interests.length < 3) {
+    return res.status(400).json({ error: 'Please select at least 3 interests' });
   }
 
   db.prepare(`
@@ -68,12 +165,21 @@ router.put('/onboarding', authMiddleware, (req, res) => {
       first_name = ?,
       date_of_birth = ?,
       age = ?,
-      city = ?,
+      city = COALESCE(?, city),
+      bio = COALESCE(?, bio),
       pronouns = ?,
+      gender_identity = COALESCE(?, gender_identity),
+      sex = COALESCE(?, sex),
+      discovery_preferences = COALESCE(?, discovery_preferences),
+      profile_visible = COALESCE(?, profile_visible),
+      orientation = COALESCE(?, orientation),
+      show_orientation = COALESCE(?, show_orientation),
+      looking_for = COALESCE(?, looking_for),
       photos = ?,
       interests = ?,
-      prompt_question = ?,
-      prompt_answer = ?,
+      prompt_question = COALESCE(?, prompt_question),
+      prompt_answer = COALESCE(?, prompt_answer),
+      onboarding_step = 6,
       onboarding_complete = 1,
       updated_at = datetime('now')
     WHERE id = ?
@@ -81,12 +187,20 @@ router.put('/onboarding', authMiddleware, (req, res) => {
     String(firstName).trim(),
     dateOfBirth,
     age,
-    String(city).trim(),
+    city ? String(city).trim() : 'Brooklyn, NY',
+    bio !== undefined ? String(bio).trim().slice(0, 280) : '',
     String(pronouns || '').trim(),
+    genderIdentity || '',
+    sex || '',
+    Array.isArray(discoveryPreferences) ? JSON.stringify(discoveryPreferences) : '[]',
+    typeof profileVisible === 'boolean' ? (profileVisible ? 1 : 0) : 1,
+    orientation || '',
+    typeof showOrientation === 'boolean' ? (showOrientation ? 1 : 0) : 1,
+    Array.isArray(lookingFor) ? JSON.stringify(lookingFor) : '[]',
     JSON.stringify(photos.slice(0, 6)),
-    JSON.stringify(interests.slice(0, 5)),
-    String(promptQuestion || 'A perfect Sunday').trim(),
-    String(promptAnswer).trim().slice(0, 150),
+    JSON.stringify(interests.slice(0, 8)),
+    promptQuestion ? String(promptQuestion).trim() : 'A perfect Sunday',
+    promptAnswer ? String(promptAnswer).trim().slice(0, 150) : '',
     req.user.id
   );
 
@@ -154,18 +268,20 @@ router.put('/filters', authMiddleware, (req, res) => {
 });
 
 router.put('/settings', authMiddleware, (req, res) => {
-  const { profileVisible, notifyMatches, notifyMessages } = req.body || {};
+  const { profileVisible, notifyMatches, notifyMessages, showOrientation } = req.body || {};
   db.prepare(`
     UPDATE users SET
       profile_visible = COALESCE(?, profile_visible),
       notify_matches = COALESCE(?, notify_matches),
       notify_messages = COALESCE(?, notify_messages),
+      show_orientation = COALESCE(?, show_orientation),
       updated_at = datetime('now')
     WHERE id = ?
   `).run(
     typeof profileVisible === 'boolean' ? (profileVisible ? 1 : 0) : null,
     typeof notifyMatches === 'boolean' ? (notifyMatches ? 1 : 0) : null,
     typeof notifyMessages === 'boolean' ? (notifyMessages ? 1 : 0) : null,
+    typeof showOrientation === 'boolean' ? (showOrientation ? 1 : 0) : null,
     req.user.id
   );
 

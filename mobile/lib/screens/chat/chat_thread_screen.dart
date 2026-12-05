@@ -96,6 +96,44 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   }
 
   Future<void> _loadMessages() async {
+    if (widget.matchId.startsWith('preview-')) {
+      if (!mounted) return;
+      setState(() {
+        _messages = [
+          ChatMessage(
+            id: 'pm1',
+            matchId: widget.matchId,
+            senderId: widget.otherUser.id,
+            content: 'Okay, important question: what’s your ideal slow Sunday?',
+            createdAt: '2026-12-04 09:23:00',
+          ),
+          ChatMessage(
+            id: 'pm2',
+            matchId: widget.matchId,
+            senderId: widget.appState.currentUser?.id ?? 'preview-user',
+            content: 'Coffee, a long walk, and a movie without checking my phone once.',
+            createdAt: '2026-12-04 09:26:00',
+          ),
+          ChatMessage(
+            id: 'pm3',
+            matchId: widget.matchId,
+            senderId: widget.otherUser.id,
+            content: 'That little cinema on the corner?',
+            createdAt: '2026-12-04 09:38:00',
+          ),
+          ChatMessage(
+            id: 'pm4',
+            matchId: widget.matchId,
+            senderId: widget.otherUser.id,
+            content: 'Exactly. Want to go Saturday?',
+            createdAt: '2026-12-04 09:40:00',
+          ),
+        ];
+        _loading = false;
+      });
+      _scrollToBottom();
+      return;
+    }
     try {
       final res = await widget.appState.api.get('/api/chats/${widget.matchId}/messages');
       if (!mounted) return;
@@ -449,69 +487,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                     ),
             ),
 
-            // AI Wingman "KEEP IT GOING" banner matching the PDF
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.symmetric(horizontal: Date2Spacing.s16, vertical: 4),
-              padding: const EdgeInsets.all(Date2Spacing.s12),
-              decoration: BoxDecoration(
-                color: Date2Colors.limeSoft,
-                borderRadius: BorderRadius.circular(Date2Radius.r16),
-                border: Border.all(color: Date2Colors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('KEEP IT GOING · AI WINGMAN', style: Date2Type.eyebrow(Date2Colors.ink)),
-                      GestureDetector(
-                        onTap: _loadingWingman ? null : _askWingman,
-                        child: Text(
-                          _loadingWingman ? 'Thinking...' : 'Ask Wingman ✦',
-                          style: Date2Type.small(Date2Colors.link).copyWith(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  if (_wingmanNotice != null)
-                    Text(_wingmanNotice!, style: Date2Type.small(Date2Colors.danger))
-                  else if (_wingmanSuggestions.isEmpty)
-                    Text(
-                      'Ask ${widget.otherUser.firstName} what’s on her watchlist.',
-                      style: Date2Type.small(Date2Colors.ink),
-                    )
-                  else
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: _wingmanSuggestions
-                          .map(
-                            (s) => Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: GestureDetector(
-                                onTap: () => _sendMessage(s),
-                                child: Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: Date2Colors.canvas,
-                                    borderRadius: BorderRadius.circular(Date2Radius.r12),
-                                    border: Border.all(color: Date2Colors.border),
-                                  ),
-                                  child: Text(s, style: Date2Type.small(Date2Colors.ink)),
-                                ),
-                              ),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                ],
-              ),
-            ),
-
-            // Composer / Voice Recorder Bar
+            // Composer / Voice Recorder Bar with AI Wingman pop-up button
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
               child: _isRecording
@@ -549,10 +525,26 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   : Row(
                       children: [
                         Date2IconButton(
+                          icon: Icons.add_rounded,
+                          backgroundColor: _vanishMode ? Colors.white10 : Date2Colors.surface,
+                          iconColor: _vanishMode ? Date2Colors.canvas : Date2Colors.ink,
+                          size: 42,
+                          onTap: _showAttachmentSheet,
+                        ),
+                        const SizedBox(width: 6),
+                        Date2IconButton(
+                          icon: Icons.auto_awesome_rounded,
+                          backgroundColor: Date2Colors.limeSoft,
+                          iconColor: Date2Colors.ink,
+                          size: 42,
+                          onTap: _showWingmanPopup,
+                        ),
+                        const SizedBox(width: 6),
+                        Date2IconButton(
                           icon: _uploadingVoice ? Icons.hourglass_top_rounded : Icons.mic_none_rounded,
                           backgroundColor: _vanishMode ? Colors.white10 : Date2Colors.surface,
                           iconColor: _vanishMode ? Date2Colors.canvas : Date2Colors.ink,
-                          size: 44,
+                          size: 42,
                           onTap: _uploadingVoice ? null : _startRecording,
                         ),
                         const SizedBox(width: 8),
@@ -665,7 +657,203 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               const SizedBox(height: 2),
               Text('Vanish', style: Date2Type.eyebrow(fg.withValues(alpha: 0.6))),
             ],
+            if (isMine && _messages.isNotEmpty && m.id == _messages.last.id) ...[
+              const SizedBox(height: 2),
+              Text(
+                m.readAt != null ? 'Read' : 'Sent',
+                style: Date2Type.eyebrow(fg.withValues(alpha: 0.55)).copyWith(fontSize: 9),
+              ),
+            ],
           ],
+        ),
+      ),
+    );
+  }
+
+  void _showWingmanPopup() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Date2Colors.canvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Date2Radius.r24)),
+      ),
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(Date2Spacing.s24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('KEEP IT GOING · AI WINGMAN', style: Date2Type.eyebrow(Date2Colors.ink)),
+                    GestureDetector(
+                      onTap: _loadingWingman
+                          ? null
+                          : () async {
+                              setModalState(() {});
+                              await _askWingman();
+                              if (ctx.mounted) setModalState(() {});
+                            },
+                      child: Text(
+                        _loadingWingman ? 'Thinking...' : 'Ask Wingman ✦',
+                        style: Date2Type.small(Date2Colors.link).copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Date2Spacing.s8),
+                Text('Wingman ideas for ${widget.otherUser.firstName}', style: Date2Type.heading()),
+                const SizedBox(height: Date2Spacing.s12),
+                if (_wingmanNotice != null)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(Date2Spacing.s12),
+                    decoration: BoxDecoration(
+                      color: Date2Colors.dangerSoft,
+                      borderRadius: BorderRadius.circular(Date2Radius.r12),
+                    ),
+                    child: Text(_wingmanNotice!, style: Date2Type.small(Date2Colors.danger)),
+                  )
+                else if (_wingmanSuggestions.isEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(Date2Spacing.s16),
+                    decoration: BoxDecoration(
+                      color: Date2Colors.limeSoft,
+                      borderRadius: BorderRadius.circular(Date2Radius.r16),
+                      border: Border.all(color: Date2Colors.border),
+                    ),
+                    child: Text(
+                      'Tap "Ask Wingman ✦" to generate reply ideas, or tap below to use a quick icebreaker.',
+                      style: Date2Type.small(Date2Colors.ink),
+                    ),
+                  ),
+                const SizedBox(height: Date2Spacing.s8),
+                for (final s in (_wingmanSuggestions.isNotEmpty
+                    ? _wingmanSuggestions
+                    : [
+                        'Ask ${widget.otherUser.firstName} what’s on their watchlist.',
+                        'Want to grab coffee and compare favorite spots this weekend?',
+                      ]))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(Date2Radius.r12),
+                      onTap: () {
+                        _msgCtrl.text = s;
+                        _msgCtrl.selection = TextSelection.fromPosition(
+                          TextPosition(offset: s.length),
+                        );
+                        Navigator.pop(ctx);
+                      },
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: Date2Colors.surface,
+                          borderRadius: BorderRadius.circular(Date2Radius.r12),
+                          border: Border.all(color: Date2Colors.border),
+                        ),
+                        child: Text(s, style: Date2Type.small(Date2Colors.ink)),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showAttachmentSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Date2Colors.canvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Date2Radius.r24)),
+      ),
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(Date2Spacing.s24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Share in chat', style: Date2Type.heading()),
+              const SizedBox(height: Date2Spacing.s12),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.photo_outlined),
+                title: Text('Photo', style: Date2Type.label()),
+                subtitle: Text('Pick a photo from your gallery', style: Date2Type.small()),
+                onTap: () async {
+                  Navigator.pop(context);
+                  final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+                  if (file != null) {
+                    try {
+                      final url = await widget.appState.api.uploadPhoto(file);
+                      _sendMessage('Shared a photo: $url');
+                    } catch (_) {}
+                  }
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.location_on_outlined),
+                title: Text('Public Meetup Pin', style: Date2Type.label()),
+                subtitle: Text('Share a safe public cafe or park spot', style: Date2Type.small()),
+                onTap: () {
+                  Navigator.pop(context);
+                  _sendMessage('📍 Public Meetup Pin: Blue Bottle Coffee, Berry St, Brooklyn');
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.calendar_today_outlined),
+                title: Text('Proposed Date Itinerary', style: Date2Type.label()),
+                subtitle: Text('Open AI Date Planner', style: Date2Type.small()),
+                onTap: () {
+                  Navigator.pop(context);
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Date2Colors.canvas,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.vertical(top: Radius.circular(Date2Radius.r24)),
+                    ),
+                    builder: (_) => AiDatePlannerSheet(
+                      appState: widget.appState,
+                      matchId: widget.matchId,
+                      otherUser: widget.otherUser,
+                      onSendPlan: (summary) => _sendMessage(summary),
+                    ),
+                  );
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.sports_esports_outlined),
+                title: Text('Icebreaker Game', style: Date2Type.label()),
+                subtitle: Text('Start a game together', style: Date2Type.small()),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => IcebreakerGamesScreen(
+                        appState: widget.appState,
+                        matchId: widget.matchId,
+                        otherUser: widget.otherUser,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
